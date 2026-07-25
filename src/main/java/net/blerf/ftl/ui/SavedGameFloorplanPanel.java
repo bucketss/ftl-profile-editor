@@ -1681,6 +1681,11 @@ public class SavedGameFloorplanPanel extends JPanel {
 		squareSelector.reset();
 		squareSelector.clearSquarsCoordMap();
 
+		if ( shipBundles.size() == 1 ) {  // Only the player's ship, so don't ask which.
+			showGeneralEditor( shipBundles.get( 0 ) );
+			return;
+		}
+
 		for ( ShipBundle bundle : shipBundles ) {
 			squareSelector.putSquareRegionCoordMap( bundle.getSquareRegionCoordMap() );
 		}
@@ -1713,6 +1718,11 @@ public class SavedGameFloorplanPanel extends JPanel {
 		clearSidePanel();
 		squareSelector.reset();
 		squareSelector.clearSquarsCoordMap();
+
+		if ( shipBundles.size() == 1 ) {  // Only the player's ship, so don't ask which.
+			showAugmentsEditor( shipBundles.get( 0 ) );
+			return;
+		}
 
 		for ( ShipBundle bundle : shipBundles ) {
 			squareSelector.putSquareRegionCoordMap( bundle.getSquareRegionCoordMap() );
