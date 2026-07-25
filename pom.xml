@@ -6,9 +6,13 @@
 	<name>FTL Profile Editor</name>
 
 	<properties>
-		<jdk.version>1.6</jdk.version>
-		<maven.compiler.source>1.6</maven.compiler.source>
-		<maven.compiler.target>1.6</maven.compiler.target>
+		<!--
+			Was 1.6. JDK 20 dropped javac support for source/target below 8,
+			so modern JDKs can't build the original setting at all.
+		-->
+		<jdk.version>1.8</jdk.version>
+		<maven.compiler.source>8</maven.compiler.source>
+		<maven.compiler.target>8</maven.compiler.target>
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
 	</properties>
 
@@ -65,6 +69,29 @@
 			<artifactId>jcommander</artifactId>
 			<version>1.48</version>  <!-- Since 1.55, requires Java 7. Since 1.58, Java 8. -->
 		</dependency>
+
+		<!--
+			JAXB. Java 6-10 shipped this in the JDK, so it was never declared
+			here. Java 11 removed it outright, which made the jar die on
+			startup with "NoClassDefFoundError: javax/xml/bind/JAXBException".
+
+			2.3.1 is the last release under the javax.xml.bind namespace, so
+			no source changes are needed. Bundling it into the fat jar makes
+			the result self-contained on any JRE from 8 up.
+
+			jaxb-runtime pulls in txw2, istack-commons-runtime, stax-ex,
+			FastInfoset and javax.activation-api transitively.
+		-->
+		<dependency>
+			<groupId>javax.xml.bind</groupId>
+			<artifactId>jaxb-api</artifactId>
+			<version>2.3.1</version>
+		</dependency>
+		<dependency>
+			<groupId>org.glassfish.jaxb</groupId>
+			<artifactId>jaxb-runtime</artifactId>
+			<version>2.3.1</version>
+		</dependency>
 	</dependencies>
   
 	<build>
@@ -77,6 +104,51 @@
 				<compilerArgument>-Xlint:unchecked</compilerArgument>
 				<compilerArgument>-Xlint:deprecation</compilerArgument>
 			</configuration>
+		</plugin>
+		<plugin>
+			<!--
+				Regenerates skel_win/FTLProfileEditor.exe from the config
+				mirrored in skel_exe/launch4j.xml, so the launcher is a build
+				product instead of a binary committed to the repo.
+
+				Bound to prepare-package so it always runs before the assembly
+				executions below, which copy the exe out of skel_win.
+
+				dontWrapJar is true, so the exe only references the jar by
+				name and does not need it to exist yet.
+			-->
+			<groupId>com.akathist.maven.plugins.launch4j</groupId>
+			<artifactId>launch4j-maven-plugin</artifactId>
+			<version>2.5.2</version>
+			<executions>
+				<execution>
+					<id>build-launcher-exe</id>
+					<phase>prepare-package</phase>
+					<goals>
+						<goal>launch4j</goal>
+					</goals>
+					<configuration>
+						<dontWrapJar>true</dontWrapJar>
+						<headerType>console</headerType>
+						<jar>FTLProfileEditor.jar</jar>
+						<outfile>${project.basedir}/skel_win/FTLProfileEditor.exe</outfile>
+						<chdir>.</chdir>
+						<priority>normal</priority>
+						<downloadUrl>https://adoptium.net/temurin/releases/</downloadUrl>
+						<classPath>
+							<mainClass>net.blerf.ftl.FTLProfileEditor</mainClass>
+							<addDependencies>false</addDependencies>
+							<preCp>FTLProfileEditor.jar</preCp>
+						</classPath>
+						<jre>
+							<path>%JAVA_HOME%</path>
+							<minVersion>1.8.0</minVersion>
+							<jdkPreference>preferJre</jdkPreference>
+							<runtimeBits>64/32</runtimeBits>
+						</jre>
+					</configuration>
+				</execution>
+			</executions>
 		</plugin>
 		<plugin>
 			<!--

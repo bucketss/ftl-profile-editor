@@ -8,7 +8,7 @@
 	<cmdLine></cmdLine>
 	<chdir>.</chdir>
 	<priority>normal</priority>
-	<downloadUrl>https://java.com/en/download/</downloadUrl>
+	<downloadUrl>https://adoptium.net/temurin/releases/</downloadUrl>
 	<supportUrl></supportUrl>
 	<customProcName>false</customProcName>
 	<stayAlive>false</stayAlive>
@@ -17,13 +17,28 @@
 		<mainClass>net.blerf.ftl.FTLProfileEditor</mainClass>
 		<cp>FTLProfileEditor.jar</cp>
 	</classPath>
+	<!--
+		This config is mirrored inline in pom.xml, where launch4j-maven-plugin
+		regenerates skel_win/FTLProfileEditor.exe during "prepare-package".
+		Keep the two in sync; this file is for the launch4j GUI.
+
+		path: was empty, meaning registry-only detection. Launch4j only
+		searches the old Oracle "SOFTWARE\JavaSoft\*" keys, which modern
+		runtimes (Temurin/Adoptium, Zulu, Corretto) do not create, so the
+		exe found no Java at all and sent users to the download page.
+		%JAVA_HOME% is tried first, with the registry search as fallback.
+
+		The "--add-modules=java.xml.bind" opt is gone. It only ever worked on
+		Java 9-10, and it is a *fatal* startup error on Java 11+ because the
+		module no longer exists. IgnoreUnrecognizedVMOptions does not cover
+		it -- that flag only applies to -XX: options. JAXB is bundled in the
+		jar now, so nothing extra is needed.
+	-->
 	<jre>
-		<path></path>
-		<minVersion>1.6.0</minVersion>
+		<path>%JAVA_HOME%</path>
+		<minVersion>1.8.0</minVersion>
 		<maxVersion></maxVersion>
 		<jdkPreference>preferJre</jdkPreference>
 		<runtimeBits>64/32</runtimeBits>
-		<opt>-XX:+IgnoreUnrecognizedVMOptions</opt>
-		<opt>--add-modules=java.xml.bind</opt>
 	</jre>
 </launch4jConfig>
