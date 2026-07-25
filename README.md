@@ -1,7 +1,7 @@
 ftl-profile-editor
 ==================
 
-Updated for JDK21.
+Updated for modern java.
 
 Compiled binary included in repo.
 
