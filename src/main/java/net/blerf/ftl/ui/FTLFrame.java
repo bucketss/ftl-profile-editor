@@ -61,19 +61,11 @@ import javax.swing.filechooser.FileFilter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import org.apache.http.client.ClientProtocolException;
-import org.apache.http.client.config.RequestConfig;
-import org.apache.http.client.methods.HttpGet;
-import org.apache.http.impl.client.CloseableHttpClient;
-import org.apache.http.impl.client.HttpClientBuilder;
-
 import net.vhati.ftldat.PackUtilities;
 import net.vhati.modmanager.core.FTLUtilities;
 
 import net.blerf.ftl.core.EditorConfig;
 import net.blerf.ftl.model.Profile;
-import net.blerf.ftl.net.TaggedString;
-import net.blerf.ftl.net.TaggedStringResponseHandler;
 import net.blerf.ftl.parser.DataManager;
 import net.blerf.ftl.parser.MysteryBytes;
 import net.blerf.ftl.parser.ProfileParser;
@@ -119,8 +111,6 @@ public class FTLFrame extends JFrame implements ActionListener, Statusbar, Threa
 	private StringBuilder gameStateHex = null;
 
 	private URL aboutPageURL = FTLFrame.class.getResource( "about.html" );
-	private URL historyTemplateMainURL = FTLFrame.class.getResource( "history_template_main.html" );
-	private URL historyTemplateReleaseURL = FTLFrame.class.getResource( "history_template_release.html" );
 
 	private String bugReportUrl = "https://github.com/Vhati/ftl-profile-editor/issues/new";
 	private String forumThreadUrl = "http://subsetgames.com/forum/viewtopic.php?f=7&t=10959";
@@ -129,14 +119,10 @@ public class FTLFrame extends JFrame implements ActionListener, Statusbar, Threa
 	private boolean ranInit = false;
 	private Thread.UncaughtExceptionHandler previousUncaughtExceptionHandler = null;
 
-	private List<JButton> updatesButtonList = new ArrayList<JButton>();
-	private Runnable updatesCallback;
-
 	private ImageIcon openIcon;
 	private ImageIcon saveIcon;
 	private ImageIcon unlockIcon;
 	private ImageIcon aboutIcon;
-	private final ImageIcon updateIcon;
 
 	private String bugReportInstructions;
 
@@ -194,7 +180,6 @@ public class FTLFrame extends JFrame implements ActionListener, Statusbar, Threa
 		saveIcon = new ImageIcon( ImageUtilities.getBundledImage( "save.gif", FTLFrame.class ) );
 		unlockIcon = new ImageIcon( ImageUtilities.getBundledImage( "unlock.png", FTLFrame.class ) );
 		aboutIcon = new ImageIcon( ImageUtilities.getBundledImage( "about.gif", FTLFrame.class ) );
-		updateIcon = new ImageIcon( ImageUtilities.getBundledImage( "update.gif", FTLFrame.class ) );
 
 		bugReportInstructions = ""
 			+ "To submit a bug report, you can use <a href='"+ bugReportUrl +"'>GitHub</a>.<br/>"
@@ -358,15 +343,6 @@ public class FTLFrame extends JFrame implements ActionListener, Statusbar, Threa
 
 		previousUncaughtExceptionHandler = Thread.getDefaultUncaughtExceptionHandler();
 		Thread.setDefaultUncaughtExceptionHandler( this );
-
-		EditorInitThread initThread = new EditorInitThread(
-			this,
-			new EditorConfig( appConfig ),
-			appVersion
-		);
-		initThread.setDaemon( true );
-		initThread.setPriority( Thread.MIN_PRIORITY );
-		initThread.start();
 	}
 
 	/**
@@ -452,10 +428,6 @@ public class FTLFrame extends JFrame implements ActionListener, Statusbar, Threa
 
 		JButton profileAboutBtn = createAboutButton();
 		toolbar.add( profileAboutBtn );
-
-		JButton profileUpdatesBtn = createUpdatesButton();
-		updatesButtonList.add( profileUpdatesBtn );
-		toolbar.add( profileUpdatesBtn );
 	}
 
 	private void setupSavedGameToolbar( JToolBar toolbar ) {
@@ -503,10 +475,6 @@ public class FTLFrame extends JFrame implements ActionListener, Statusbar, Threa
 
 		JButton gameStateAboutBtn = createAboutButton();
 		toolbar.add( gameStateAboutBtn );
-
-		JButton gameStateUpdatesBtn = createUpdatesButton();
-		updatesButtonList.add( gameStateUpdatesBtn );
-		toolbar.add( gameStateUpdatesBtn );
 	}
 
 	public JButton createAboutButton() {
@@ -519,21 +487,6 @@ public class FTLFrame extends JFrame implements ActionListener, Statusbar, Threa
 		});
 		aboutButton.addMouseListener( new StatusbarMouseListener( this, "View information about this tool and links for information/bug reports" ) );
 		return aboutButton;
-	}
-
-	public JButton createUpdatesButton() {
-		JButton updatesButton = new JButton( "Updates" );
-		updatesButton.setEnabled( false );
-		updatesButton.addActionListener( new ActionListener() {
-			@Override
-			public void actionPerformed( ActionEvent e ) {
-				if ( updatesCallback != null ) {
-					updatesCallback.run();
-				}
-			}
-		});
-		updatesButton.addMouseListener( new StatusbarMouseListener( this, "Show info about the latest version." ) );
-		return updatesButton;
 	}
 
 	@Override
@@ -1122,106 +1075,6 @@ public class FTLFrame extends JFrame implements ActionListener, Statusbar, Threa
 			try {if ( in != null ) in.close();}
 			catch ( IOException e ) {}
 		}
-	}
-
-	/**
-	 * Sets the appearance and behavior of the updates button.
-	 */
-	public void setVersionHistory( Map<Integer, List<String>> historyMap ) {
-
-		try {
-			int latestVersion = Collections.max( historyMap.keySet() );
-
-			if ( latestVersion <= appVersion ) {
-				log.debug( String.format( "Latest version (%d) <= App version (%d)", latestVersion, appVersion ) );
-				return;
-			}
-
-			String mainTemplate = readResourceText( historyTemplateMainURL );
-			String releaseTemplate = readResourceText( historyTemplateReleaseURL );
-			int minHistory = appVersion;
-
-			final String historyHtml = formatVersionHistoryHtml( historyMap, mainTemplate, releaseTemplate, minHistory );
-
-			final Runnable newCallback = new Runnable() {
-				@Override
-				public void run() {
-					JDialog updatesDlg = new JDialog( FTLFrame.this, "Update Available", true );
-
-					JEditorPane editor = new JEditorPane( "text/html", historyHtml );
-					editor.setEditable( false );
-					editor.setCaretPosition( 0 );
-					editor.setTransferHandler( new HTMLEditorTransferHandler() );
-					editor.addHyperlinkListener( linkListener );
-					updatesDlg.setContentPane( new JScrollPane( editor ) );
-
-					//updatesDlg.pack();
-					updatesDlg.setSize( 600, 450 );
-					updatesDlg.setLocationRelativeTo( FTLFrame.this );
-					updatesDlg.setVisible( true );
-				}
-			};
-
-			updatesCallback = newCallback;
-			for ( JButton updatesBtn : updatesButtonList ) {
-				updatesBtn.setBackground( new Color( 0xff, 0xaa, 0xaa ) );
-				updatesBtn.setIcon( updateIcon );
-				updatesBtn.setEnabled( true );
-			}
-			setStatusText( "A new version has been released." );
-		}
-		catch ( IOException e ) {
-			// Probably an exception from reading template resources.
-			log.error( "Failed to set version history", e );
-		}
-	}
-
-	/**
-	 * Returns an HTML summary of changes since a given version.
-	 *
-	 * @param historyMap a Map of release versions with itemized changes
-	 * @param releaseTemplate a template to use for formatting each release
-	 * @param sinceVersion the earliest release to include
-	 */
-	private String formatVersionHistoryHtml( Map<Integer, List<String>> historyMap, String mainTemplate, String releaseTemplate, int sinceVersion ) throws IOException {
-
-		StringBuilder mainBuf = new StringBuilder();     // Insert releases into main template.
-		StringBuffer historyBuf = new StringBuffer();    // Regex append all releases.
-		StringBuilder releaseBuf = new StringBuilder();  // Accumulate per-release changes.
-
-		Pattern placeHolderPtn = Pattern.compile( "\\{([^}]+)\\}" );  // "{blah}"
-
-		for ( Map.Entry<Integer, List<String>> releaseEntry : historyMap.entrySet() ) {
-			if ( releaseEntry.getKey().intValue() <= sinceVersion ) break;
-
-			releaseBuf.setLength( 0 );
-
-			for ( String change : releaseEntry.getValue() ) {
-				releaseBuf.append( "<li>" ).append( change ).append( "</li>\n" );
-			}
-
-			if ( releaseBuf.length() > 0 ) {
-				Map<String, String> placeholderMap = new HashMap<String, String>();
-				placeholderMap.put( "version", String.format( "v%s", releaseEntry.getKey() ) );
-				placeholderMap.put( "changes", releaseBuf.toString() );
-
-				Matcher m = placeHolderPtn.matcher( releaseTemplate );
-				while ( m.find() ) {
-					String key = m.group( 1 );
-					if ( placeholderMap.containsKey( key ) ) {
-						m.appendReplacement( historyBuf, placeholderMap.get( key ) );
-					} else {
-						m.appendReplacement( historyBuf, m.group( 0 ) );
-					}
-				}
-				m.appendTail( historyBuf );
-			}
-		}
-
-		String mainDesc = mainTemplate;
-		mainDesc = mainDesc.replaceFirst( Pattern.quote( "{releases}" ), historyBuf.toString() );
-
-		return mainDesc;
 	}
 
 	private void showAboutDialog() {
