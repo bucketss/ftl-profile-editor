@@ -3,8 +3,6 @@ ftl-profile-editor
 
 Updated for modern java.
 
-Compiled binary included in repo.
-
 Updater removed.
 
 A 3rd-party tool to edit user files for [FTL](https://subsetgames.com/). It depends on resources from the game directory, but the game itself will not be modified.
