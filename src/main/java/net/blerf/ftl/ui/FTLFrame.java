@@ -91,6 +91,9 @@ public class FTLFrame extends JFrame implements ActionListener, Statusbar, Threa
 
 	private static final Logger log = LoggerFactory.getLogger( FTLFrame.class );
 
+	private static final String TASK_PROFILE = "Profile";
+	private static final String TASK_SAVED_GAME = "Saved Game";
+
 	private static final String PROFILE_SHIP_UNLOCK = "Ship Unlocks & Achievements";
 	private static final String PROFILE_GENERAL_ACH = "General Achievements";
 	private static final String PROFILE_GENERAL_STATS = "General Stats";
@@ -128,6 +131,8 @@ public class FTLFrame extends JFrame implements ActionListener, Statusbar, Threa
 
 	private File stockProfileFile;
 	private Profile stockProfile;
+
+	private JTabbedPane tasksPane;
 
 	private JFileChooser profileChooser;
 	private JButton profileOpenBtn;
@@ -211,11 +216,11 @@ public class FTLFrame extends JFrame implements ActionListener, Statusbar, Threa
 		JPanel contentPane = new JPanel( new BorderLayout() );
 		this.setContentPane( contentPane );
 
-		JTabbedPane tasksPane = new JTabbedPane();
+		tasksPane = new JTabbedPane();
 		contentPane.add( tasksPane, BorderLayout.CENTER );
 
 		JPanel profilePane = new JPanel( new BorderLayout() );
-		tasksPane.addTab( "Profile", profilePane );
+		tasksPane.addTab( TASK_PROFILE, profilePane );
 
 		JToolBar profileToolbar = new JToolBar();
 		setupProfileToolbar( profileToolbar );
@@ -250,7 +255,7 @@ public class FTLFrame extends JFrame implements ActionListener, Statusbar, Threa
 
 
 		JPanel savedGamePane = new JPanel( new BorderLayout() );
-		tasksPane.addTab( "Saved Game", savedGamePane );
+		tasksPane.addTab( TASK_SAVED_GAME, savedGamePane );
 
 		JToolBar savedGameToolbar = new JToolBar();
 		setupSavedGameToolbar(savedGameToolbar);
@@ -501,8 +506,13 @@ public class FTLFrame extends JFrame implements ActionListener, Statusbar, Threa
 			boolean sillyMistake = false;
 
 			if ( chooserResponse == JFileChooser.APPROVE_OPTION ) {
+
+				if ( isGameStateFile( chosenFile ) ) {  // A saved game: edit it as one.
+					openGameStateFile( chosenFile );
+					return;
+				}
+
 				List<String> sillyNames = new ArrayList<String>();
-				sillyNames.add( "continue.sav" );
 				sillyNames.add( "data.dat" );
 				sillyNames.add( "resource.dat" );
 
@@ -513,110 +523,7 @@ public class FTLFrame extends JFrame implements ActionListener, Statusbar, Threa
 			}
 
 			if ( chooserResponse == JFileChooser.APPROVE_OPTION && !sillyMistake ) {
-				FileInputStream in = null;
-				StringBuilder hexBuf = new StringBuilder();
-				boolean hashFailed = false;
-				Exception exception = null;
-
-				try {
-					log.info( "Opening profile: "+ chosenFile.getAbsolutePath() );
-
-					in = new FileInputStream( chosenFile );
-
-					// Hash whole file, then go back to the beginning.
-					String readHash = PackUtilities.calcStreamMD5( in );
-					in.getChannel().position( 0 );
-
-					// Read the content in advance, in case an error occurs.
-					byte[] buf = new byte[4096];
-					int len = 0;
-					while ( (len = in.read( buf )) >= 0 ) {
-						for ( int i=0; i < len; i++ ) {
-							hexBuf.append( String.format( "%02x", buf[i] ) );
-							if ( (i+1) % 32 == 0 ) {
-								hexBuf.append( "\n" );
-							}
-						}
-					}
-					in.getChannel().position( 0 );
-
-					// Parse file data.
-					ProfileParser parser = new ProfileParser();
-					Profile p = parser.readProfile( in );
-					log.debug( "Profile read successfully." );
-
-					Profile mockProfile = new Profile( p );
-					FTLFrame.this.loadProfile( mockProfile );
-
-					// Perform mock write.
-					// The update() incidentally triggers load() of the modified profile.
-					ByteArrayOutputStream mockOut = new ByteArrayOutputStream();
-					FTLFrame.this.updateProfile( mockProfile );
-					parser.writeProfile( mockOut, mockProfile );
-					mockOut.close();
-
-					// Hash result.
-					ByteArrayInputStream mockIn = new ByteArrayInputStream( mockOut.toByteArray() );
-					String writeHash = PackUtilities.calcStreamMD5( mockIn );
-					mockIn.close();
-
-					// Compare hashes.
-					if ( !writeHash.equals( readHash ) ) {
-						log.error( "Hashes did not match after a mock write; editing may not be safe" );
-						hashFailed = true;
-					}
-
-					// Reload the original unmodified profile.
-					FTLFrame.this.loadProfile( p );
-					profileHex = hexBuf;
-				}
-				catch ( FileNotFoundException f ) {
-					// Don't log a whole stack trace.
-					log.error( String.format( "Reading profile (\"%s\") failed: %s", chosenFile.getName(), f.getMessage() ) );
-					showErrorDialog( String.format( "Reading profile (\"%s\") failed:\n%s", chosenFile.getName(), f.getMessage() ) );
-					// Nothing more to do.
-				}
-				catch ( Exception f ) {
-					log.error( String.format( "Error reading profile (\"%s\").", chosenFile.getName() ), f );
-					showErrorDialog( String.format( "Error reading profile (\"%s\"):\n%s: %s", chosenFile.getName(), f.getClass().getSimpleName(), f.getMessage() ) );
-					exception = f;
-				}
-				finally {
-					try {if ( in != null ) in.close();}
-					catch ( IOException f ) {}
-				}
-
-				if ( hashFailed || exception != null ) {
-					String message;
-					if ( hashFailed && exception == null ) {
-						message = ""
-							+ "Your profile loaded, but re-saving will not create an identical file.<br/>"
-							+ "You CAN technically proceed anyway, but there is risk of corruption.<br/>";
-					}
-					else {
-						message = "Your profile could not be interpreted correctly.<br/>";
-					}
-
-					BugReportDialog reportDlg = new BugReportDialog( FTLFrame.this );
-					reportDlg.getMessageEditor().addHyperlinkListener( linkListener );
-					reportDlg.getMessageEditor().setTransferHandler( new HTMLEditorTransferHandler() );
-
-					reportDlg.setHtmlMessage( message );
-					reportDlg.setHtmlInstructions( bugReportInstructions );
-					reportDlg.setReportTitle( "Profile Read Error" );
-					reportDlg.setAppDescription( "Editor", ""+ appVersion );
-
-					if ( exception != null ) {
-						reportDlg.setException( exception );
-					}
-
-					if ( hexBuf.length() > 0 ) {
-						reportDlg.setAttachment( hexBuf, chosenFile.getName() );
-					}
-
-					reportDlg.build();
-					reportDlg.setVisible( true );
-				}
+				openProfileFile( chosenFile );
 			}
 		}
 		else if ( source == profileSaveBtn ) {
@@ -803,9 +710,13 @@ public class FTLFrame extends JFrame implements ActionListener, Statusbar, Threa
 			boolean sillyMistake = false;
 
 			if ( chooserResponse == JFileChooser.APPROVE_OPTION ) {
+
+				if ( isProfileFile( chosenFile ) ) {  // A profile: edit it as one.
+					openProfileFile( chosenFile );
+					return;
+				}
+
 				List<String> sillyNames = new ArrayList<String>();
-				sillyNames.add( "ae_prof.sav" );
-				sillyNames.add( "prof.sav" );
 				sillyNames.add( "data.dat" );
 				sillyNames.add( "resource.dat" );
 
@@ -816,83 +727,7 @@ public class FTLFrame extends JFrame implements ActionListener, Statusbar, Threa
 			}
 
 			if ( chooserResponse == JFileChooser.APPROVE_OPTION && !sillyMistake ) {
-				FileInputStream in = null;
-				StringBuilder hexBuf = new StringBuilder();
-				Exception exception = null;
-
-				try {
-					log.info( "Reading game state: "+ chosenFile.getAbsolutePath() );
-
-					in = new FileInputStream( chosenFile );
-
-					// Read the content in advance, in case an error occurs.
-					byte[] buf = new byte[4096];
-					int len = 0;
-					while ( (len = in.read( buf )) >= 0 ) {
-						for ( int i=0; i < len; i++ ) {
-							hexBuf.append( String.format( "%02x", buf[i] ) );
-							if ( (i+1) % 32 == 0 ) {
-								hexBuf.append( "\n" );
-							}
-						}
-					}
-					in.getChannel().position( 0 );
-
-					SavedGameParser parser = new SavedGameParser();
-					SavedGameParser.SavedGameState gs = parser.readSavedGame( in );
-					loadGameState( gs );
-					gameStateHex = hexBuf;
-
-					log.debug( "Game state read successfully" );
-
-					if ( gameState.getMysteryList().size() > 0 ) {
-						StringBuilder musteryBuf = new StringBuilder();
-						musteryBuf.append( "This file contains unexpected mystery bytes!\n" );
-						boolean first = true;
-						for ( MysteryBytes m : gameState.getMysteryList() ) {
-							if ( first ) { first = false; }
-							else { musteryBuf.append( ",\n" ); }
-							musteryBuf.append( m.toString().replaceAll( "(^|\n)(.+)", "$1  $2") );
-						}
-						log.warn( musteryBuf.toString() );
-					}
-				}
-				catch ( FileNotFoundException f ) {
-					// Don't log a whole stack trace.
-					log.error( String.format( "Reading game state (\"%s\") failed: %s", chosenFile.getName(), f.getMessage() ) );
-					showErrorDialog( String.format( "Reading game state (\"%s\") failed:\n%s", chosenFile.getName(), f.getMessage() ) );
-					// Nothing more to do.
-				}
-				catch ( Exception f ) {
-					log.error( String.format( "Reading game state (\"%s\") failed", chosenFile.getName() ), f );
-					showErrorDialog( String.format( "Error reading game state (\"%s\"):\n%s: %s", chosenFile.getName(), f.getClass().getSimpleName(), f.getMessage() ) );
-					exception = f;
-				}
-				finally {
-					try {if ( in != null ) in.close();}
-					catch ( IOException f ) {}
-				}
-
-				if ( exception != null ) {
-
-					BugReportDialog reportDlg = new BugReportDialog( FTLFrame.this );
-					reportDlg.getMessageEditor().addHyperlinkListener( linkListener );
-					reportDlg.getMessageEditor().setTransferHandler( new HTMLEditorTransferHandler() );
-
-					reportDlg.setHtmlMessage( "Your saved game could not be interpreted correctly.<br/>" );
-					reportDlg.setHtmlInstructions( bugReportInstructions );
-					reportDlg.setReportTitle( "Game State Read Error" );
-					reportDlg.setAppDescription( "Editor", ""+ appVersion );
-
-					reportDlg.setException( exception );
-
-					if ( hexBuf.length() > 0 ) {
-						reportDlg.setAttachment( hexBuf, chosenFile.getName() );
-					}
-
-					reportDlg.build();
-					reportDlg.setVisible( true );
-				}
+				openGameStateFile( chosenFile );
 			}
 		}
 		else if ( source == gameStateSaveBtn ) {
@@ -1097,6 +932,229 @@ public class FTLFrame extends JFrame implements ActionListener, Statusbar, Threa
 		}
 	}
 
+	/**
+	 * Returns true if a file is one FTL writes as a profile.
+	 */
+	private boolean isProfileFile( File f ) {
+		String name = f.getName();
+		return ( "ae_prof.sav".equals( name ) || "prof.sav".equals( name ) );
+	}
+
+	/**
+	 * Returns true if a file is one FTL writes as a saved game.
+	 */
+	private boolean isGameStateFile( File f ) {
+		return "continue.sav".equals( f.getName() );
+	}
+
+	/**
+	 * Reads a profile and shows it in the Profile tab.
+	 */
+	private void openProfileFile( File chosenFile ) {
+		FileInputStream in = null;
+		StringBuilder hexBuf = new StringBuilder();
+		boolean hashFailed = false;
+		Exception exception = null;
+
+		try {
+			log.info( "Opening profile: "+ chosenFile.getAbsolutePath() );
+
+			in = new FileInputStream( chosenFile );
+
+			// Hash whole file, then go back to the beginning.
+			String readHash = PackUtilities.calcStreamMD5( in );
+			in.getChannel().position( 0 );
+
+			// Read the content in advance, in case an error occurs.
+			byte[] buf = new byte[4096];
+			int len = 0;
+			while ( (len = in.read( buf )) >= 0 ) {
+				for ( int i=0; i < len; i++ ) {
+					hexBuf.append( String.format( "%02x", buf[i] ) );
+					if ( (i+1) % 32 == 0 ) {
+						hexBuf.append( "\n" );
+					}
+				}
+			}
+			in.getChannel().position( 0 );
+
+			// Parse file data.
+			ProfileParser parser = new ProfileParser();
+			Profile p = parser.readProfile( in );
+			log.debug( "Profile read successfully." );
+
+			Profile mockProfile = new Profile( p );
+			FTLFrame.this.loadProfile( mockProfile );
+
+			// Perform mock write.
+			// The update() incidentally triggers load() of the modified profile.
+			ByteArrayOutputStream mockOut = new ByteArrayOutputStream();
+			FTLFrame.this.updateProfile( mockProfile );
+			parser.writeProfile( mockOut, mockProfile );
+			mockOut.close();
+
+			// Hash result.
+			ByteArrayInputStream mockIn = new ByteArrayInputStream( mockOut.toByteArray() );
+			String writeHash = PackUtilities.calcStreamMD5( mockIn );
+			mockIn.close();
+
+			// Compare hashes.
+			if ( !writeHash.equals( readHash ) ) {
+				log.error( "Hashes did not match after a mock write; editing may not be safe" );
+				hashFailed = true;
+			}
+
+			// Reload the original unmodified profile.
+			FTLFrame.this.loadProfile( p );
+			profileHex = hexBuf;
+
+			selectTaskTab( TASK_PROFILE );
+		}
+		catch ( FileNotFoundException f ) {
+			// Don't log a whole stack trace.
+			log.error( String.format( "Reading profile (\"%s\") failed: %s", chosenFile.getName(), f.getMessage() ) );
+			showErrorDialog( String.format( "Reading profile (\"%s\") failed:\n%s", chosenFile.getName(), f.getMessage() ) );
+			// Nothing more to do.
+		}
+		catch ( Exception f ) {
+			log.error( String.format( "Error reading profile (\"%s\").", chosenFile.getName() ), f );
+			showErrorDialog( String.format( "Error reading profile (\"%s\"):\n%s: %s", chosenFile.getName(), f.getClass().getSimpleName(), f.getMessage() ) );
+			exception = f;
+		}
+		finally {
+			try {if ( in != null ) in.close();}
+			catch ( IOException f ) {}
+		}
+
+		if ( hashFailed || exception != null ) {
+			String message;
+			if ( hashFailed && exception == null ) {
+				message = ""
+					+ "Your profile loaded, but re-saving will not create an identical file.<br/>"
+					+ "You CAN technically proceed anyway, but there is risk of corruption.<br/>";
+			}
+			else {
+				message = "Your profile could not be interpreted correctly.<br/>";
+			}
+
+			BugReportDialog reportDlg = new BugReportDialog( FTLFrame.this );
+			reportDlg.getMessageEditor().addHyperlinkListener( linkListener );
+			reportDlg.getMessageEditor().setTransferHandler( new HTMLEditorTransferHandler() );
+
+			reportDlg.setHtmlMessage( message );
+			reportDlg.setHtmlInstructions( bugReportInstructions );
+			reportDlg.setReportTitle( "Profile Read Error" );
+			reportDlg.setAppDescription( "Editor", ""+ appVersion );
+
+			if ( exception != null ) {
+				reportDlg.setException( exception );
+			}
+
+			if ( hexBuf.length() > 0 ) {
+				reportDlg.setAttachment( hexBuf, chosenFile.getName() );
+			}
+
+			reportDlg.build();
+			reportDlg.setVisible( true );
+		}
+	}
+
+	/**
+	 * Reads a saved game and shows it in the Saved Game tab.
+	 */
+	private void openGameStateFile( File chosenFile ) {
+		FileInputStream in = null;
+		StringBuilder hexBuf = new StringBuilder();
+		Exception exception = null;
+
+		try {
+			log.info( "Reading game state: "+ chosenFile.getAbsolutePath() );
+
+			in = new FileInputStream( chosenFile );
+
+			// Read the content in advance, in case an error occurs.
+			byte[] buf = new byte[4096];
+			int len = 0;
+			while ( (len = in.read( buf )) >= 0 ) {
+				for ( int i=0; i < len; i++ ) {
+					hexBuf.append( String.format( "%02x", buf[i] ) );
+					if ( (i+1) % 32 == 0 ) {
+						hexBuf.append( "\n" );
+					}
+				}
+			}
+			in.getChannel().position( 0 );
+
+			SavedGameParser parser = new SavedGameParser();
+			SavedGameParser.SavedGameState gs = parser.readSavedGame( in );
+			loadGameState( gs );
+			gameStateHex = hexBuf;
+
+			selectTaskTab( TASK_SAVED_GAME );
+
+			log.debug( "Game state read successfully" );
+
+			if ( gameState.getMysteryList().size() > 0 ) {
+				StringBuilder musteryBuf = new StringBuilder();
+				musteryBuf.append( "This file contains unexpected mystery bytes!\n" );
+				boolean first = true;
+				for ( MysteryBytes m : gameState.getMysteryList() ) {
+					if ( first ) { first = false; }
+					else { musteryBuf.append( ",\n" ); }
+					musteryBuf.append( m.toString().replaceAll( "(^|\n)(.+)", "$1  $2") );
+				}
+				log.warn( musteryBuf.toString() );
+			}
+		}
+		catch ( FileNotFoundException f ) {
+			// Don't log a whole stack trace.
+			log.error( String.format( "Reading game state (\"%s\") failed: %s", chosenFile.getName(), f.getMessage() ) );
+			showErrorDialog( String.format( "Reading game state (\"%s\") failed:\n%s", chosenFile.getName(), f.getMessage() ) );
+			// Nothing more to do.
+		}
+		catch ( Exception f ) {
+			log.error( String.format( "Reading game state (\"%s\") failed", chosenFile.getName() ), f );
+			showErrorDialog( String.format( "Error reading game state (\"%s\"):\n%s: %s", chosenFile.getName(), f.getClass().getSimpleName(), f.getMessage() ) );
+			exception = f;
+		}
+		finally {
+			try {if ( in != null ) in.close();}
+			catch ( IOException f ) {}
+		}
+
+		if ( exception != null ) {
+
+			BugReportDialog reportDlg = new BugReportDialog( FTLFrame.this );
+			reportDlg.getMessageEditor().addHyperlinkListener( linkListener );
+			reportDlg.getMessageEditor().setTransferHandler( new HTMLEditorTransferHandler() );
+
+			reportDlg.setHtmlMessage( "Your saved game could not be interpreted correctly.<br/>" );
+			reportDlg.setHtmlInstructions( bugReportInstructions );
+			reportDlg.setReportTitle( "Game State Read Error" );
+			reportDlg.setAppDescription( "Editor", ""+ appVersion );
+
+			reportDlg.setException( exception );
+
+			if ( hexBuf.length() > 0 ) {
+				reportDlg.setAttachment( hexBuf, chosenFile.getName() );
+			}
+
+			reportDlg.build();
+			reportDlg.setVisible( true );
+		}
+	}
+
+	/**
+	 * Brings a top-level task tab to the front, so opening a file
+	 * lands on the editor for that file's type.
+	 */
+	private void selectTaskTab( String tabName ) {
+		int tabIndex = tasksPane.indexOfTab( tabName );
+		if ( tabIndex >= 0 && tasksPane.getSelectedIndex() != tabIndex ) {
+			tasksPane.setSelectedIndex( tabIndex );
+		}
+	}
+
 	public void loadProfile( Profile p ) throws IOException {
 
 		Runnable scrollAll = new Runnable() {
@@ -1197,7 +1255,7 @@ public class FTLFrame extends JFrame implements ActionListener, Statusbar, Threa
 			savedGameTabsPane.setEnabledAt( savedGameTabsPane.indexOfTab( SAVE_SECTOR_MAP ), true );
 			savedGameTabsPane.setEnabledAt( savedGameTabsPane.indexOfTab( SAVE_SECTOR_TREE ), true );
 			savedGameTabsPane.setEnabledAt( savedGameTabsPane.indexOfTab( SAVE_STATE_VARS ), true );
-			savedGameTabsPane.setSelectedIndex( savedGameTabsPane.indexOfTab( SAVE_DUMP ) );
+			savedGameTabsPane.setSelectedIndex( savedGameTabsPane.indexOfTab( SAVE_GENERAL ) );
 			gameStateSaveBtn.setEnabled( true );
 			gameStateDumpBtn.setEnabled( true );
 
